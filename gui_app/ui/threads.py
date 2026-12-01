@@ -67,7 +67,8 @@ class DownloadThread(QThread):
                     progress_callback=lambda p, f: self.progress.emit(p, f),
                     log_callback=lambda m: self.log.emit(m),
                     pause_check_callback=self._check_paused,
-                    resource_types=self.resource_types
+                    resource_types=self.resource_types,
+                    cover_url=properties.get("image_cover") or properties.get("image_cover_long", "")
                 )
             else:
                 item_id = self.item.get("item_id")

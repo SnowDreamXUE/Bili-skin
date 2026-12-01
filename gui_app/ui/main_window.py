@@ -1,50 +1,174 @@
 import os
 import sys
 
-from PySide6.QtWidgets import QMainWindow, QWidget, QVBoxLayout, QTabWidget, QMessageBox
+from PySide6.QtCore import Qt, QSize
+from PySide6.QtWidgets import (
+    QMainWindow, QWidget, QFrame, QHBoxLayout, QVBoxLayout,
+    QLabel, QToolButton, QSizeGrip
+)
 from PySide6.QtGui import QIcon
 
-from gui_app.config.style import ELEMENTUI_STYLE
-from gui_app.ui.search_page import SearchPage
-from gui_app.ui.result_page import ResultPage
-from gui_app.ui.download_page import DownloadPage
+from gui_app.config.style import YARKDOWN_STYLE
+from gui_app.ui.icons import icon as app_icon
+from gui_app.ui.library_page import LibraryPage
+
+
+class TitleBar(QFrame):
+    """自绘窗口标题栏：零圆角、硬边框，用应用自己的图标语言。"""
+
+    def __init__(self, host: QMainWindow):
+        super().__init__()
+        self.host = host
+        self.setObjectName("titleBar")
+        self.setAttribute(Qt.WA_StyledBackground, True)
+        self.setFixedHeight(40)
+        self._drag_pos = None
+
+        row = QHBoxLayout(self)
+        row.setContentsMargins(12, 0, 6, 0)
+        row.setSpacing(8)
+
+        brand = QLabel()
+        brand.setObjectName("titleIcon")
+        if not host.windowIcon().isNull():
+            brand.setPixmap(host.windowIcon().pixmap(18, 18))
+        row.addWidget(brand)
+
+        title = QLabel(host.windowTitle())
+        title.setObjectName("titleText")
+        row.addWidget(title)
+        row.addStretch()
+
+        self.min_btn = self._add_control("minimize", "windowControl", host.showMinimized, "最小化")
+        self.max_btn = self._add_control("maximize", "windowControl", self._toggle_maximized, "最大化")
+        self.close_btn = self._add_control("close", "closeControl", host.close, "关闭")
+        self._update_maximize_icon()
+
+    def _add_control(self, icon_name: str, object_name: str, callback, tip: str) -> QToolButton:
+        button = QToolButton()
+        button.setObjectName(object_name)
+        button.setIcon(app_icon(icon_name, "#1a1a1a", 16))
+        button.setIconSize(QSize(16, 16))
+        button.setToolButtonStyle(Qt.ToolButtonIconOnly)
+        button.setCursor(Qt.PointingHandCursor)
+        button.setToolTip(tip)
+        button.clicked.connect(callback)
+        self.layout().addWidget(button)
+        return button
+
+    def _toggle_maximized(self):
+        if self.host.isMaximized():
+            self.host.showNormal()
+        else:
+            self.host.showMaximized()
+        self._update_maximize_icon()
+
+    def _update_maximize_icon(self):
+        maximized = self.host.isMaximized()
+        self.max_btn.setIcon(app_icon("restore" if maximized else "maximize", "#1a1a1a", 16))
+        self.max_btn.setToolTip("还原" if maximized else "最大化")
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton and not self.host.isMaximized():
+            self._drag_pos = event.globalPosition().toPoint() - self.host.frameGeometry().topLeft()
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if self._drag_pos is not None and event.buttons() & Qt.LeftButton:
+            self.host.move(event.globalPosition().toPoint() - self._drag_pos)
+            event.accept()
+            return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        self._drag_pos = None
+        super().mouseReleaseEvent(event)
+
+    def mouseDoubleClickEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self._toggle_maximized()
+            event.accept()
+            return
+        super().mouseDoubleClickEvent(event)
 
 
 class BiliGarbGUI(QMainWindow):
+    """单一素材库窗口：左侧皮肤列表，右侧封面墙 / 详情 / 下载队列。"""
+
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Bilibili 装扮/收藏集下载器")
-        self.setMinimumSize(900, 650)
+        self.setWindowTitle("Bili-skin · 装扮素材库")
+        self.setMinimumSize(1040, 720)
+        self.resize(1280, 820)
+        self.setWindowFlags(self.windowFlags() | Qt.FramelessWindowHint)
+        self._backdrop_applied = False
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        self.setAutoFillBackground(False)
         self._set_window_icon()
-
         self._init_ui()
-        self._apply_style()
+        self.setStyleSheet(YARKDOWN_STYLE)
 
     def _init_ui(self):
-        central_widget = QWidget()
-        self.setCentralWidget(central_widget)
-        main_layout = QVBoxLayout(central_widget)
-        main_layout.setContentsMargins(0, 0, 0, 0)
+        root = QWidget()
+        root.setObjectName("appRoot")
+        root.setAttribute(Qt.WA_StyledBackground, True)
+        self._root = root
 
-        self.tab_widget = QTabWidget()
+        root_layout = QVBoxLayout(root)
+        root_layout.setContentsMargins(2, 2, 2, 2)
+        root_layout.setSpacing(0)
 
-        self.search_page = SearchPage()
-        self.search_page.search_finished.connect(self.on_search_finished)
-        self.search_page.search_error.connect(self.on_search_error)
+        self.title_bar = TitleBar(self)
+        root_layout.addWidget(self.title_bar)
 
-        self.result_page = ResultPage()
-        self.result_page.add_to_download.connect(self.on_add_to_download)
+        self.library_page = LibraryPage()
+        root_layout.addWidget(self.library_page, 1)
+        self.setCentralWidget(root)
 
-        self.download_page = DownloadPage()
+        # Frameless 窗口没有系统边框，右下角补一个尺寸拖拽手柄。
+        self._size_grip = QSizeGrip(root)
+        self._size_grip.setFixedSize(16, 16)
+        self._size_grip.raise_()
 
-        self.tab_widget.addTab(self.search_page, "搜索")
-        self.tab_widget.addTab(self.result_page, "搜索结果")
-        self.tab_widget.addTab(self.download_page, "下载管理")
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        grip = getattr(self, "_size_grip", None)
+        if grip is not None and self._root is not None:
+            grip.move(self._root.width() - grip.width() - 2, self._root.height() - grip.height() - 2)
+            grip.raise_()
 
-        main_layout.addWidget(self.tab_widget)
+    def showEvent(self, event):
+        super().showEvent(event)
+        if not self._backdrop_applied:
+            self._backdrop_applied = True
+            self._apply_windows_backdrop()
 
-    def _apply_style(self):
-        self.setStyleSheet(ELEMENTUI_STYLE)
+    def _apply_windows_backdrop(self):
+        """Windows 11 原生 Acrylic 背景模糊；不支持时退回 Mica。"""
+        if sys.platform != "win32":
+            return
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            hwnd = int(self.winId())
+            dwm = ctypes.windll.dwmapi
+
+            def set_attr(attribute: int, value: int) -> int:
+                data = wintypes.DWORD(value)
+                return dwm.DwmSetWindowAttribute(
+                    hwnd, attribute, ctypes.byref(data), ctypes.sizeof(data)
+                )
+
+            set_attr(20, 0)  # DWMWA_USE_IMMERSIVE_DARK_MODE：浅色标题栏
+            hr = set_attr(38, 2)  # DWMWA_SYSTEMBACKDROP_TYPE：Acrylic 高斯模糊
+            if hr != 0:
+                set_attr(38, 3)  # 退回 Mica
+            set_attr(33, 1)  # 直角窗口，配合柔和野兽派
+        except Exception:
+            pass
 
     def _set_window_icon(self):
         if getattr(sys, 'frozen', False):
@@ -55,16 +179,6 @@ class BiliGarbGUI(QMainWindow):
         if os.path.exists(icon_path):
             self.setWindowIcon(QIcon(icon_path))
 
-    def on_search_finished(self, results: list):
-        if not results:
-            QMessageBox.information(self, "提示", "未找到相关结果，请尝试其他关键词")
-            return
-
-        self.result_page.set_results(results)
-        self.tab_widget.setCurrentIndex(1)
-
-    def on_search_error(self, error_msg: str):
-        QMessageBox.critical(self, "搜索错误", error_msg)
-
-    def on_add_to_download(self, item: dict, resource_types: list):
-        self.download_page.add_task(item, resource_types)
+    def closeEvent(self, event):
+        self.library_page.wait_covers()
+        super().closeEvent(event)

@@ -3,8 +3,6 @@ import re
 import time
 from typing import Optional, Dict, Callable, List
 
-import requests
-
 from gui_app.config.api import HEADERS
 from gui_app.core.api_client import ApiClient
 
@@ -45,6 +43,8 @@ class Downloader:
             time.sleep(0.1)
 
     def download_file(self, url: str, save_path: str) -> bool:
+        import requests  # 延迟加载：启动时不导入网络栈
+
         if not self._is_running:
             return False
         try:
@@ -85,10 +85,69 @@ class Downloader:
         name = name[:200] or "未命名"
         return name
 
+    CARD_BG_IMAGE_KEYS = ("image", "image_preview_small")
+    THUMBUP_IMAGE_KEYS = ("image_ani", "image_ani_cut", "image_preview", "image")
+
+    @staticmethod
+    def url_ext(url: str, default: str) -> str:
+        """B 站图片 URL 可能带 ? 参数和 @裁剪 后缀，取真正的文件扩展名。"""
+        path = url.split("?", 1)[0].split("@", 1)[0]
+        return os.path.splitext(path)[1] or default
+
+    @staticmethod
+    def url_entries(props: dict, keys) -> list:
+        """按给定顺序挑出真正可下载的 URL，接口字段缺失时自动跳过。"""
+        entries = []
+        for key in keys:
+            value = props.get(key)
+            if isinstance(value, str) and value.startswith("http"):
+                entries.append((key, value))
+        return entries
+
+    # 资源类别 -> 本地子目录（供界面判断“是否已下载”）
+    SUIT_RESOURCE_DIRS = {
+        "card": "动态卡片",
+        "emoji_package": "表情包",
+        "card_bg": "评论装扮",
+        "thumbup": "点赞特效",
+        "loading": "加载动画",
+        "play_icon": "进度条",
+        "skin": "个性主题",
+        "space_bg": "空间海报"
+    }
+
+    @staticmethod
+    def item_dir(item: dict, base_dir: str) -> str:
+        """一个搜索结果项对应的本地根目录"""
+        category = "收藏集" if item.get("part_id", 0) == 0 else "装扮"
+        return os.path.join(base_dir, category, Downloader.sanitize_filename(item.get("name", "未知")))
+
+    @staticmethod
+    def resource_dir(item: dict, resource_key: str, base_dir: str) -> str:
+        """某一类资源的本地目录"""
+        root = Downloader.item_dir(item, base_dir)
+        if item.get("part_id", 0) == 0:
+            return root
+        return os.path.join(root, Downloader.SUIT_RESOURCE_DIRS.get(resource_key, resource_key))
+
+    @staticmethod
+    def is_resource_downloaded(item: dict, resource_key: str, base_dir: str) -> bool:
+        """文件夹里有东西才算已下载，空目录不算"""
+        path = Downloader.resource_dir(item, resource_key, base_dir)
+        if not base_dir or not os.path.isdir(path):
+            return False
+        try:
+            names = os.listdir(path)
+        except OSError:
+            return False
+        if item.get("part_id", 0) == 0 and resource_key == "cover":
+            return any(n.startswith("cover.") for n in names)
+        return bool(names)
+
     def download_collectible(self, name: str, act_id: int, lottery_id: int, base_dir: str,
                              progress_callback=None, log_callback=None,
                              pause_check_callback: Callable = None,
-                             resource_types: List[str] = None) -> int:
+                             resource_types: List[str] = None, cover_url: str = "") -> int:
         if log_callback:
             log_callback(f"正在获取收藏集详情：{name}")
 
@@ -102,12 +161,15 @@ class Downloader:
         collect_dir = os.path.join(base_dir, "收藏集", self.sanitize_filename(name))
         os.makedirs(collect_dir, exist_ok=True)
 
+        downloaded_count = 0
+
         if "cover" in resource_types:
-            cover_url = detail.get("cover", "")
+            cover_url = cover_url or detail.get("cover", "")
             if cover_url:
-                cover_ext = os.path.splitext(cover_url.split("?")[0])[1] or ".jpg"
+                cover_ext = self.url_ext(cover_url, ".jpg")
                 cover_path = os.path.join(collect_dir, f"cover{cover_ext}")
                 if self.download_file(cover_url, cover_path):
+                    downloaded_count += 1
                     if log_callback:
                         log_callback(f"✓ 封面：cover{cover_ext}")
 
@@ -115,9 +177,8 @@ class Downloader:
         if not item_list:
             if log_callback:
                 log_callback("该收藏集没有可下载的卡片")
-            return 0
+            return downloaded_count
 
-        downloaded_count = 0
         total_items = len(item_list)
 
         for i, item in enumerate(item_list):
@@ -210,6 +271,12 @@ class Downloader:
                     resource_count_map[resource_type] = resource_count_map.get(resource_type, 0) + sum(image_pairs.values())
             elif resource_type == "skin":
                 resource_count_map[resource_type] = resource_count_map.get(resource_type, 0) + len(items) * 3
+            elif resource_type in ("card_bg", "thumbup"):
+                keys = self.CARD_BG_IMAGE_KEYS if resource_type == "card_bg" else self.THUMBUP_IMAGE_KEYS
+                for res_item in items:
+                    props = res_item.get("properties", {})
+                    count = len(self.url_entries(props, keys))
+                    resource_count_map[resource_type] = resource_count_map.get(resource_type, 0) + max(count, 1)
             else:
                 resource_count_map[resource_type] = resource_count_map.get(resource_type, 0) + len(items)
 
@@ -288,25 +355,27 @@ class Downloader:
             card_bg_dir = os.path.join(suit_dir, "评论装扮")
             os.makedirs(card_bg_dir, exist_ok=True)
 
-            for bg_item in suit_items["card_bg"]:
+            for index, bg_item in enumerate(suit_items["card_bg"], 1):
                 if not self._is_running:
                     break
                 if pause_check_callback:
                     pause_check_callback()
-                bg_name = bg_item.get("name", "未知背景")
+                bg_name = bg_item.get("name") or f"评论装扮{index}"
                 bg_name = self.sanitize_filename(bg_name)
 
                 props = bg_item.get("properties", {})
-                image_url = props.get("image")
-                if image_url:
-                    img_ext = os.path.splitext(image_url.split("?")[0])[1] or ".png"
-                    img_path = os.path.join(card_bg_dir, f"{bg_name}{img_ext}")
+                entries = self.url_entries(props, self.CARD_BG_IMAGE_KEYS)
+                for key, image_url in entries:
+                    img_ext = self.url_ext(image_url, ".png")
+                    suffix = "" if key == "image" else f"_{key}"
+                    img_path = os.path.join(card_bg_dir, f"{bg_name}{suffix}{img_ext}")
                     if self.download_file(image_url, img_path):
-                        if log_callback:
-                            log_callback(f"✓ 评论装扮：{bg_name}")
                         downloaded_count += 1
-
-                current_file += 1
+                        if log_callback:
+                            log_callback(f"✓ 评论装扮：{os.path.basename(img_path)}")
+                    current_file += 1
+                if not entries:
+                    current_file += 1
                 if progress_callback:
                     overall_percent = int((current_file / total_files) * 100)
                     progress_callback(overall_percent, f"正在处理评论装扮 {bg_name}...")
@@ -315,25 +384,26 @@ class Downloader:
             thumbup_dir = os.path.join(suit_dir, "点赞特效")
             os.makedirs(thumbup_dir, exist_ok=True)
 
-            for thumbup_item in suit_items["thumbup"]:
+            for index, thumbup_item in enumerate(suit_items["thumbup"], 1):
                 if not self._is_running:
                     break
                 if pause_check_callback:
                     pause_check_callback()
-                thumbup_name = thumbup_item.get("name", "未知特效")
+                thumbup_name = thumbup_item.get("name") or f"点赞特效{index}"
                 thumbup_name = self.sanitize_filename(thumbup_name)
 
                 props = thumbup_item.get("properties", {})
-                image_url = props.get("image")
-                if image_url:
-                    img_ext = os.path.splitext(image_url.split("?")[0])[1] or ".png"
-                    img_path = os.path.join(thumbup_dir, f"{thumbup_name}{img_ext}")
+                entries = self.url_entries(props, self.THUMBUP_IMAGE_KEYS)
+                for key, image_url in entries:
+                    img_ext = self.url_ext(image_url, ".png")
+                    img_path = os.path.join(thumbup_dir, f"{thumbup_name}_{key}{img_ext}")
                     if self.download_file(image_url, img_path):
-                        if log_callback:
-                            log_callback(f"✓ 点赞特效：{thumbup_name}")
                         downloaded_count += 1
-
-                current_file += 1
+                        if log_callback:
+                            log_callback(f"✓ 点赞特效：{os.path.basename(img_path)}")
+                    current_file += 1
+                if not entries:
+                    current_file += 1
                 if progress_callback:
                     overall_percent = int((current_file / total_files) * 100)
                     progress_callback(overall_percent, f"正在处理点赞特效 {thumbup_name}...")

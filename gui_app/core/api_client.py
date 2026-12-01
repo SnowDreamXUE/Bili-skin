@@ -1,5 +1,4 @@
 from typing import Optional, List, Dict
-import requests
 
 from gui_app.config.api import SEARCH_API, SUIT_DETAIL_API, DLC_DETAIL_API, HEADERS
 
@@ -7,6 +6,8 @@ from gui_app.config.api import SEARCH_API, SUIT_DETAIL_API, DLC_DETAIL_API, HEAD
 class ApiClient:
     @staticmethod
     def search_items(keyword: str, ps: int = 20) -> List[Dict]:
+        import requests  # 延迟加载：启动时不导入网络栈
+
         params = {"key_word": keyword, "ps": ps, "pn": 1}
         try:
             resp = requests.get(SEARCH_API, params=params, headers=HEADERS, timeout=30)
@@ -20,6 +21,8 @@ class ApiClient:
 
     @staticmethod
     def get_suit_detail(item_id: int) -> Optional[Dict]:
+        import requests  # 延迟加载：启动时不导入网络栈
+
         params = {"item_id": item_id}
         try:
             resp = requests.get(SUIT_DETAIL_API, params=params, headers=HEADERS, timeout=30)
@@ -33,6 +36,8 @@ class ApiClient:
 
     @staticmethod
     def get_dlc_detail(act_id: int, lottery_id: int) -> Optional[Dict]:
+        import requests  # 延迟加载：启动时不导入网络栈
+
         params = {"act_id": act_id, "lottery_id": lottery_id}
         try:
             resp = requests.get(DLC_DETAIL_API, params=params, headers=HEADERS, timeout=30)
