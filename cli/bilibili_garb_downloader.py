@@ -114,15 +114,20 @@ def download_file(url: str, save_path: str, max_retries: int = 3, retry_delay: i
 
 
 def sanitize_filename(name: str) -> str:
-    """清理文件名中的非法字符"""
-    # 移除 Windows 文件名非法字符
-    illegal_chars = r'[<>:"/\\|？*]'
+    """清理 Windows 文件名中的非法字符（含半角问号和控制字符）"""
+    # 半角问号 ? 容易漏掉，B 站表情名里就有 "FallOut!?" 这种
+    illegal_chars = r'[<>:"/\\|?？*\x00-\x1f\x7f]'
     name = re.sub(illegal_chars, "_", name)
-    # 移除前后空格和点
-    name = name.strip().strip(".")
-    # 限制长度
-    if len(name) > 200:
-        name = name[:200]
+    # 去掉首尾空白和点（Windows 会忽略结尾的点和空格）
+    name = name.strip().strip(" .")
+    # CON/PRN/AUX/NUL/COM1~9/LPT1~9 是 Windows 保留设备名，不能直接用
+    reserved = {"CON", "PRN", "AUX", "NUL"}
+    reserved.update("COM%d" % i for i in range(1, 10))
+    reserved.update("LPT%d" % i for i in range(1, 10))
+    if name.upper().split(".")[0] in reserved:
+        name = "_" + name
+    # 名称被清空或过长时兜底，避免生成 ".png" 或超长路径
+    name = name[:200] or "未命名"
     return name
 
 
