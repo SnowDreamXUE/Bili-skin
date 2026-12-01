@@ -1,6 +1,12 @@
 from typing import Optional, List, Dict
 
-from gui_app.config.api import SEARCH_API, SUIT_DETAIL_API, DLC_DETAIL_API, HEADERS
+from gui_app.config.api import (
+    SEARCH_API,
+    SUIT_DETAIL_API,
+    DLC_DETAIL_API,
+    GARB_BENEFIT_API,
+    HEADERS,
+)
 
 
 class ApiClient:
@@ -48,3 +54,19 @@ class ApiClient:
             return None
         except Exception as e:
             raise Exception(f"获取收藏集详情失败：{str(e)}")
+
+    @staticmethod
+    def get_garb_benefit(item_id) -> Optional[Dict]:
+        """单个装扮组件的原始权益信息；part 参数沿用接口约定。"""
+        import requests  # 延迟加载：启动时不导入网络栈
+
+        params = {"item_id": str(item_id), "part": "emoji_package"}
+        try:
+            resp = requests.get(GARB_BENEFIT_API, params=params, headers=HEADERS, timeout=30)
+            resp.raise_for_status()
+            data = resp.json()
+            if data.get("code") == 0:
+                return data.get("data")
+            return None
+        except Exception as e:
+            raise Exception(f"获取装扮权益详情失败：{str(e)}")

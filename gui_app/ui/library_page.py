@@ -758,11 +758,12 @@ class LibraryPage(QWidget):
         queued = self._queued_item_keys()
         pending = []
         for item in self.current_items:
-            if self.is_downloaded(item) or self._item_key(item) in queued:
+            if self._item_key(item) in queued:
                 continue
-            part_id = item.get("part_id", 0)
-            types = (["card_img", "video_list"] if part_id == 0 else ["emoji_package", "space_bg"])
-            types = [key for key in types
+            resource_types = (Downloader.COLLECTIBLE_RESOURCE_TYPES
+                              if item.get("part_id", 0) == 0
+                              else Downloader.SUIT_RESOURCE_TYPES)
+            types = [key for key in resource_types
                      if not Downloader.is_resource_downloaded(item, key, self.save_dir)]
             if types:
                 pending.append((item, types))
@@ -1026,7 +1027,8 @@ class LibraryPage(QWidget):
         self._clear_resource_cards()
         resource_types = (Downloader.COLLECTIBLE_RESOURCE_TYPES if item.get("part_id", 0) == 0
                           else Downloader.SUIT_RESOURCE_TYPES)
-        defaults = (["card_img", "video_list"] if item.get("part_id", 0) == 0
+        defaults = (list(Downloader.COLLECTIBLE_RESOURCE_TYPES)
+                    if item.get("part_id", 0) == 0
                     else ["emoji_package", "space_bg"])
         ordered = sorted(resource_types.items(),
                          key=lambda kv: Downloader.is_resource_downloaded(item, kv[0], self.save_dir))
