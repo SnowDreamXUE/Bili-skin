@@ -5,13 +5,52 @@ from typing import List, Dict
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout,
     QPushButton, QLabel, QProgressBar, QTextEdit,
-    QFileDialog, QMessageBox, QScrollArea, QGroupBox,
+    QFileDialog, QMessageBox, QScrollArea, QFrame,
     QSizePolicy
 )
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QCursor
+from PySide6.QtCore import Qt, Signal, QSize, QSettings
+from PySide6.QtGui import QFontMetrics
 
+from gui_app.ui.icons import icon as app_icon
+from gui_app.ui.style_utils import hard_shadow
 from gui_app.ui.threads import DownloadThread
+
+
+def compact_button_style(hover: str = "#f472b6", hover_text: str = "#ffffff") -> str:
+    """下载行内的轻量按钮：细边、无阴影，避免一屏全是框。"""
+    return f"""
+        QPushButton {{
+            background: #ffffff;
+            border: 1px solid #262626;
+            border-radius: 0px;
+            color: #1a1a1a;
+            font-size: 13px;
+            font-weight: 700;
+            padding: 4px 8px;
+        }}
+        QPushButton:hover {{ background: {hover}; color: {hover_text}; }}
+        QPushButton:pressed {{ background: {hover}; color: {hover_text}; }}
+        QPushButton:disabled {{
+            background: #f5f5f5;
+            color: #9ca3af;
+            border-color: #9ca3af;
+        }}
+    """
+
+
+def compact_progress_style(chunk: str) -> str:
+    return f"""
+        QProgressBar {{
+            height: 6px;
+            border: 1px solid #262626;
+            border-radius: 0px;
+            background: #f5f5f5;
+            text-align: center;
+            font-size: 10px;
+            color: #1a1a1a;
+        }}
+        QProgressBar::chunk {{ background-color: {chunk}; border-radius: 0px; }}
+    """
 
 
 class DownloadItemWidget(QWidget):
@@ -33,91 +72,45 @@ class DownloadItemWidget(QWidget):
         self.name = name
         self.item_type = item_type
         self.status = self.STATUS_WAITING
+        self.setObjectName("downloadRow")
+        self.setAttribute(Qt.WA_StyledBackground, True)
         self._init_ui()
 
     def _init_ui(self):
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(10, 6, 10, 6)
-        layout.setSpacing(4)
+        layout.setContentsMargins(8, 8, 8, 8)
+        layout.setSpacing(6)
 
         top_layout = QHBoxLayout()
-        top_layout.setSpacing(6)
+        top_layout.setSpacing(8)
 
         self.name_label = QLabel(f"[{self.item_type}] {self.name}")
-        self.name_label.setStyleSheet("font-size: 13px; font-weight: 500; color: #303133;")
+        self.name_label.setStyleSheet("font-size: 14px; font-weight: 700; color: #1a1a1a;")
         self.name_label.setWordWrap(True)
         top_layout.addWidget(self.name_label, 1)
 
         self.download_btn = QPushButton("下载")
-        self.download_btn.setFixedWidth(60)
-        self.download_btn.setStyleSheet("""
-            QPushButton {
-                font-size: 12px;
-                padding: 4px 8px;
-                border-radius: 4px;
-                background-color: #409EFF;
-                color: white;
-                border: none;
-            }
-            QPushButton:hover {
-                background-color: #66B1FF;
-            }
-            QPushButton:pressed {
-                background-color: #3A8EE6;
-            }
-            QPushButton:disabled {
-                background-color: #C0C4CC;
-            }
-        """)
+        self.download_btn.setIcon(app_icon("download", "#1a1a1a", 15))
+        self.download_btn.setIconSize(QSize(15, 15))
+        self.download_btn.setFixedWidth(76)
+        self.download_btn.setStyleSheet(compact_button_style("#a3e635", "#1a1a1a"))
         self.download_btn.clicked.connect(self._on_download_clicked)
         top_layout.addWidget(self.download_btn)
 
         self.pause_btn = QPushButton("暂停")
-        self.pause_btn.setFixedWidth(60)
-        self.pause_btn.setStyleSheet("""
-            QPushButton {
-                font-size: 12px;
-                padding: 4px 8px;
-                border-radius: 4px;
-                background-color: #E6A23C;
-                color: white;
-                border: none;
-            }
-            QPushButton:hover {
-                background-color: #E8B86D;
-            }
-            QPushButton:pressed {
-                background-color: #D49232;
-            }
-            QPushButton:disabled {
-                background-color: #C0C4CC;
-            }
-        """)
+        self.pause_btn.setIcon(app_icon("pause", "#1a1a1a", 15))
+        self.pause_btn.setIconSize(QSize(15, 15))
+        self.pause_btn.setFixedWidth(76)
+        self.pause_btn.setStyleSheet(compact_button_style("#fbbf24", "#1a1a1a"))
         self.pause_btn.clicked.connect(self._on_pause_clicked)
         self.pause_btn.setEnabled(False)
         top_layout.addWidget(self.pause_btn)
 
         self.delete_btn = QPushButton("取消")
-        self.delete_btn.setFixedWidth(60)
-        self.delete_btn.setStyleSheet("""
-            QPushButton {
-                font-size: 12px;
-                padding: 4px 8px;
-                border-radius: 4px;
-                background-color: #F56C6C;
-                color: white;
-                border: none;
-            }
-            QPushButton:hover {
-                background-color: #F78989;
-            }
-            QPushButton:pressed {
-                background-color: #E85A5A;
-            }
-            QPushButton:disabled {
-                background-color: #C0C4CC;
-            }
-        """)
+        self.delete_btn.setIcon(app_icon("trash", "#1a1a1a", 15))
+        self.delete_btn.setIconSize(QSize(15, 15))
+        self.delete_btn.setFixedWidth(76)
+        self.delete_btn.setStyleSheet(compact_button_style("#f472b6", "#ffffff"))
         self.delete_btn.clicked.connect(self._on_delete_clicked)
         top_layout.addWidget(self.delete_btn)
 
@@ -126,28 +119,11 @@ class DownloadItemWidget(QWidget):
         self.progress_bar = QProgressBar()
         self.progress_bar.setValue(0)
         self.progress_bar.setFormat("%p%")
-        self.progress_bar.setStyleSheet("""
-            QProgressBar {
-                height: 6px;
-                border-radius: 3px;
-                background-color: #E4E7ED;
-                text-align: center;
-                font-size: 10px;
-                color: #606266;
-            }
-            QProgressBar::chunk {
-                border-radius: 3px;
-                background-color: #409EFF;
-            }
-        """)
+        self.progress_bar.setTextVisible(False)
+        self.progress_bar.setStyleSheet(compact_progress_style("#a3e635"))
         layout.addWidget(self.progress_bar)
 
-        self.setStyleSheet("""
-            background-color: white;
-            border-radius: 6px;
-            border: 1px solid #EBEEF5;
-            max-height: 80px;
-        """)
+        self.setMinimumHeight(68)
 
     def _on_download_clicked(self):
         if self.status == self.STATUS_WAITING:
@@ -179,20 +155,6 @@ class DownloadItemWidget(QWidget):
             self.pause_btn.setEnabled(True)
             self.delete_btn.setText("终止")
             self.delete_btn.setEnabled(True)
-            self.progress_bar.setStyleSheet("""
-                QProgressBar {
-                    height: 6px;
-                    border-radius: 3px;
-                    background-color: #E4E7ED;
-                    text-align: center;
-                    font-size: 10px;
-                    color: #606266;
-                }
-                QProgressBar::chunk {
-                    border-radius: 3px;
-                    background-color: #409EFF;
-                }
-            """)
         elif status == self.STATUS_PAUSED:
             self.download_btn.setText("继续")
             self.download_btn.setEnabled(True)
@@ -200,20 +162,6 @@ class DownloadItemWidget(QWidget):
             self.pause_btn.setEnabled(False)
             self.delete_btn.setText("终止")
             self.delete_btn.setEnabled(True)
-            self.progress_bar.setStyleSheet("""
-                QProgressBar {
-                    height: 6px;
-                    border-radius: 3px;
-                    background-color: #E4E7ED;
-                    text-align: center;
-                    font-size: 10px;
-                    color: #606266;
-                }
-                QProgressBar::chunk {
-                    border-radius: 3px;
-                    background-color: #E6A23C;
-                }
-            """)
         elif status == self.STATUS_TERMINATED:
             self.download_btn.setText("下载")
             self.download_btn.setEnabled(True)
@@ -221,20 +169,6 @@ class DownloadItemWidget(QWidget):
             self.pause_btn.setEnabled(False)
             self.delete_btn.setText("删除")
             self.delete_btn.setEnabled(True)
-            self.progress_bar.setStyleSheet("""
-                QProgressBar {
-                    height: 6px;
-                    border-radius: 3px;
-                    background-color: #E4E7ED;
-                    text-align: center;
-                    font-size: 10px;
-                    color: #606266;
-                }
-                QProgressBar::chunk {
-                    border-radius: 3px;
-                    background-color: #909399;
-                }
-            """)
         elif status == self.STATUS_COMPLETED:
             self.download_btn.setText("下载")
             self.download_btn.setEnabled(True)
@@ -242,20 +176,6 @@ class DownloadItemWidget(QWidget):
             self.pause_btn.setEnabled(False)
             self.delete_btn.setText("删除")
             self.delete_btn.setEnabled(True)
-            self.progress_bar.setStyleSheet("""
-                QProgressBar {
-                    height: 6px;
-                    border-radius: 3px;
-                    background-color: #E4E7ED;
-                    text-align: center;
-                    font-size: 10px;
-                    color: #606266;
-                }
-                QProgressBar::chunk {
-                    border-radius: 3px;
-                    background-color: #67C23A;
-                }
-            """)
         elif status == self.STATUS_FAILED:
             self.download_btn.setText("下载")
             self.download_btn.setEnabled(True)
@@ -263,20 +183,6 @@ class DownloadItemWidget(QWidget):
             self.pause_btn.setEnabled(False)
             self.delete_btn.setText("删除")
             self.delete_btn.setEnabled(True)
-            self.progress_bar.setStyleSheet("""
-                QProgressBar {
-                    height: 6px;
-                    border-radius: 3px;
-                    background-color: #E4E7ED;
-                    text-align: center;
-                    font-size: 10px;
-                    color: #606266;
-                }
-                QProgressBar::chunk {
-                    border-radius: 3px;
-                    background-color: #F56C6C;
-                }
-            """)
         else:
             self.download_btn.setText("下载")
             self.download_btn.setEnabled(True)
@@ -284,35 +190,44 @@ class DownloadItemWidget(QWidget):
             self.pause_btn.setEnabled(False)
             self.delete_btn.setText("取消")
             self.delete_btn.setEnabled(True)
-            self.progress_bar.setStyleSheet("""
-                QProgressBar {
-                    height: 6px;
-                    border-radius: 3px;
-                    background-color: #E4E7ED;
-                    text-align: center;
-                    font-size: 10px;
-                    color: #606266;
-                }
-                QProgressBar::chunk {
-                    border-radius: 3px;
-                    background-color: #409EFF;
-                }
-            """)
+
+        chunk_colors = {
+            self.STATUS_DOWNLOADING: "#a3e635",
+            self.STATUS_PAUSED: "#fbbf24",
+            self.STATUS_TERMINATED: "#9ca3af",
+            self.STATUS_COMPLETED: "#a3e635",
+            self.STATUS_FAILED: "#f472b6",
+        }
+        self.progress_bar.setStyleSheet(
+            compact_progress_style(chunk_colors.get(status, "#a3e635"))
+        )
+
+        play_icon = "play" if status == self.STATUS_PAUSED else "download"
+        self.download_btn.setIcon(app_icon(play_icon, "#1a1a1a", 15))
+        self.pause_btn.setIcon(app_icon("pause", "#1a1a1a", 15))
 
     def set_progress(self, percent: int):
         self.progress_bar.setValue(percent)
 
 
 class DownloadPage(QWidget):
+    save_dir_changed = Signal(str)
+    download_finished = Signal(dict, list)
+    queue_changed = Signal()
+
     def __init__(self):
         super().__init__()
         self.download_queue: List[Dict] = []
         self.download_thread = None
         self.current_task_id = -1
+        self._settings = QSettings("Bili-skin", "BiliGarbGUI")
         if getattr(sys, 'frozen', False):
-            self.save_dir = os.path.dirname(sys.executable)
+            default_dir = os.path.dirname(sys.executable)
         else:
-            self.save_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+            default_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+        saved_dir = self._settings.value("downloadDir", "", type=str)
+        self.save_dir = saved_dir if saved_dir and os.path.isdir(saved_dir) else default_dir
         self.task_widgets: Dict[int, DownloadItemWidget] = {}
         self.next_task_id = 0
         self.all_download_mode = False
@@ -321,6 +236,8 @@ class DownloadPage(QWidget):
         self.is_paused = False
         self.is_terminated = False
         self._init_ui()
+        self.queue_changed.connect(self._update_pending_hint)
+        self._update_pending_hint()
 
     def _init_ui(self):
         layout = QVBoxLayout(self)
@@ -333,189 +250,169 @@ class DownloadPage(QWidget):
         toolbar_layout.setSpacing(10)
 
         self.all_download_btn = QPushButton("全部下载")
-        self.all_download_btn.setStyleSheet("""
-            QPushButton {
-                font-size: 14px;
-                padding: 6px 20px;
-                border-radius: 4px;
-                background-color: #409EFF;
-                color: white;
-                border: none;
-            }
-            QPushButton:hover {
-                background-color: #66B1FF;
-            }
-            QPushButton:pressed {
-                background-color: #3A8EE6;
-            }
-            QPushButton:disabled {
-                background-color: #C0C4CC;
-            }
-        """)
+        self.all_download_btn.setObjectName("primaryButton")
+        self.all_download_btn.setIcon(app_icon("download", "#1a1a1a", 18))
+        self.all_download_btn.setIconSize(QSize(18, 18))
+        hard_shadow(self.all_download_btn, 4)
         self.all_download_btn.clicked.connect(self.on_all_download)
         toolbar_layout.addWidget(self.all_download_btn)
 
         self.clear_btn = QPushButton("清空列表")
-        self.clear_btn.setStyleSheet("""
-            QPushButton {
-                font-size: 14px;
-                padding: 6px 20px;
-                border-radius: 4px;
-                background-color: #F56C6C;
-                color: white;
-                border: none;
-            }
-            QPushButton:hover {
-                background-color: #F78989;
-            }
-            QPushButton:pressed {
-                background-color: #E85A5A;
-            }
-            QPushButton:disabled {
-                background-color: #C0C4CC;
-            }
-        """)
+        self.clear_btn.setObjectName("dangerButton")
+        self.clear_btn.setIcon(app_icon("trash", "#1a1a1a", 18))
+        self.clear_btn.setIconSize(QSize(18, 18))
+        hard_shadow(self.clear_btn, 4)
         self.clear_btn.clicked.connect(self.on_clear_queue)
         toolbar_layout.addWidget(self.clear_btn)
 
         toolbar_layout.addStretch()
 
-        self.path_label = QLabel(f"下载路径：{self.save_dir}")
-        self.path_label.setStyleSheet("font-size: 13px; color: #409EFF;")
-        self.path_label.setCursor(QCursor(Qt.PointingHandCursor))
-        self.path_label.setToolTip("点击选择下载路径")
-        self.path_label.mousePressEvent = self.on_select_save_dir
-        toolbar_layout.addWidget(self.path_label)
-
+        self.path_btn = QPushButton()
+        self.path_btn.setObjectName("pathButton")
+        self.path_btn.setIcon(app_icon("folder", "#1a1a1a", 16))
+        self.path_btn.setIconSize(QSize(16, 16))
+        self.path_btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.path_btn.setMinimumWidth(280)
+        self.path_btn.clicked.connect(self.on_select_save_dir)
+        toolbar_layout.addWidget(self.path_btn)
+        self._refresh_path_text()
         layout.addWidget(toolbar_widget, 1)
 
-        list_widget = QWidget()
-        list_layout = QVBoxLayout(list_widget)
-        list_layout.setContentsMargins(8, 8, 8, 8)
-        list_widget.setStyleSheet("""
-            background-color: white;
-            border-radius: 6px;
-            border: 1px solid #EBEEF5;
-        """)
+        list_panel = QFrame()
+        list_panel.setObjectName("resourcePanel")
+        list_panel_layout = QVBoxLayout(list_panel)
+        list_panel_layout.setContentsMargins(0, 0, 0, 0)
+        list_panel_layout.setSpacing(0)
+
+        list_header = QWidget()
+        list_header.setObjectName("resourceHeader")
+        list_header.setAttribute(Qt.WA_StyledBackground, True)
+        list_header_layout = QHBoxLayout(list_header)
+        list_header_layout.setContentsMargins(14, 10, 14, 10)
+        list_header_layout.setSpacing(8)
+        pending_title = QLabel("待下载")
+        pending_title.setObjectName("panelTitle")
+        self.pending_hint = QLabel("共 0 项")
+        self.pending_hint.setObjectName("panelHint")
+        list_header_layout.addWidget(pending_title)
+        list_header_layout.addWidget(self.pending_hint)
+        list_header_layout.addStretch()
+        list_panel_layout.addWidget(list_header)
 
         scroll_area = QScrollArea()
         scroll_area.setWidgetResizable(True)
         scroll_area.setStyleSheet("""
-            QScrollArea {
-                border: none;
-            }
+            QScrollArea { border: none; background: transparent; }
             QScrollBar:vertical {
-                width: 6px;
-                background-color: transparent;
+                width: 12px;
+                background: transparent;
                 margin: 0px;
-                padding: 0px;
             }
             QScrollBar::handle:vertical {
-                background-color: #D9D9D9;
-                border-radius: 3px;
-                min-height: 20px;
+                background: #262626;
+                border-radius: 0px;
+                min-height: 32px;
             }
-            QScrollBar::handle:vertical:hover {
-                background-color: #C0C4CC;
-            }
-            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
-                height: 0px;
-            }
-            QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {
-                background-color: transparent;
-            }
+            QScrollBar::handle:vertical:hover { background: #f472b6; }
+            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0px; }
+            QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }
         """)
 
         self.scroll_content = QWidget()
-        self.scroll_content.setStyleSheet("background-color: transparent;")
+        self.scroll_content.setStyleSheet("background: #ffffff;")
+        scroll_area.viewport().setStyleSheet("background: #ffffff;")
         self.scroll_content.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Minimum)
         self.scroll_layout = QVBoxLayout(self.scroll_content)
-        self.scroll_layout.setContentsMargins(0, 0, 0, 0)
-        self.scroll_layout.setSpacing(6)
+        self.scroll_layout.setContentsMargins(12, 10, 12, 10)
+        self.scroll_layout.setSpacing(8)
         self.scroll_layout.setAlignment(Qt.AlignTop)
 
-        self.empty_hint_label = QLabel("暂无下载任务，请前往「搜索结果」页面添加")
+        self.empty_hint_label = QLabel("暂无下载任务，请在左侧选中皮肤后添加")
         self.empty_hint_label.setStyleSheet("""
             QLabel {
-                color: #909399;
+                color: #6b7280;
                 font-size: 13px;
-                padding: 20px;
+                font-weight: 500;
+                padding: 24px;
             }
         """)
         self.empty_hint_label.setAlignment(Qt.AlignCenter)
         self.scroll_layout.addWidget(self.empty_hint_label)
 
         scroll_area.setWidget(self.scroll_content)
-        list_layout.addWidget(scroll_area)
+        list_panel_layout.addWidget(scroll_area, 1)
+        hard_shadow(list_panel, 4)
+        layout.addWidget(list_panel, 5)
 
-        layout.addWidget(list_widget, 5)
+        log_panel = QFrame()
+        log_panel.setObjectName("resourcePanel")
+        log_layout = QVBoxLayout(log_panel)
+        log_layout.setContentsMargins(0, 0, 0, 0)
+        log_layout.setSpacing(0)
 
-        log_group = QGroupBox("下载日志")
-        log_group.setStyleSheet("""
-            QGroupBox {
-                font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
-                font-size: 14px;
-                font-weight: 500;
-                color: #606266;
-                border: 1px solid #EBEEF5;
-                border-radius: 6px;
-                margin-top: 0px;
-                padding-top: 30px;
-                background-color: white;
-            }
-            QGroupBox::title {
-                subcontrol-origin: padding;
-                subcontrol-position: top left;
-                left: 10px;
-                top: 6px;
-                padding-left: 6px;
-                padding-right: 6px;
-                padding-top: 0px;
-                padding-bottom: 0px;
-                font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
-                font-size: 14px;
-                font-weight: 500;
-                color: #606266;
-                background-color: transparent;
-            }
-        """)
-        log_layout = QVBoxLayout(log_group)
-        log_layout.setContentsMargins(10, 10, 10, 10)
+        log_header = QWidget()
+        log_header.setObjectName("resourceHeader")
+        log_header.setAttribute(Qt.WA_StyledBackground, True)
+        log_header_layout = QHBoxLayout(log_header)
+        log_header_layout.setContentsMargins(14, 10, 14, 10)
+        log_header_layout.setSpacing(8)
+        log_title = QLabel("下载日志")
+        log_title.setObjectName("panelTitle")
+        log_hint = QLabel("实时记录")
+        log_hint.setObjectName("panelHint")
+        log_header_layout.addWidget(log_title)
+        log_header_layout.addWidget(log_hint)
+        log_header_layout.addStretch()
+        log_layout.addWidget(log_header)
 
         self.log_text = QTextEdit()
+        self.log_text.setObjectName("logText")
         self.log_text.setReadOnly(True)
         self.log_text.setStyleSheet("""
-            QTextEdit {
+            QTextEdit#logText {
                 border: none;
-                font-size: 12px;
+                border-radius: 0px;
+                font-size: 13px;
                 font-family: Consolas, monospace;
-                color: #606266;
-                background-color: white;
+                color: #1a1a1a;
+                background-color: #ffffff;
+                padding: 12px 14px;
             }
             QScrollBar:vertical {
-                width: 6px;
-                background-color: transparent;
+                width: 12px;
+                background: transparent;
                 margin: 0px;
-                padding: 0px;
             }
             QScrollBar::handle:vertical {
-                background-color: #D9D9D9;
-                border-radius: 3px;
-                min-height: 20px;
+                background: #262626;
+                border-radius: 0px;
+                min-height: 32px;
             }
-            QScrollBar::handle:vertical:hover {
-                background-color: #C0C4CC;
-            }
-            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
-                height: 0px;
-            }
-            QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {
-                background-color: transparent;
-            }
+            QScrollBar::handle:vertical:hover { background: #f472b6; }
+            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0px; }
+            QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }
         """)
-        log_layout.addWidget(self.log_text)
+        log_layout.addWidget(self.log_text, 1)
+        hard_shadow(log_panel, 4)
+        layout.addWidget(log_panel, 4)
 
-        layout.addWidget(log_group, 4)
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._refresh_path_text()
+
+    def _persist_save_dir(self):
+        self._settings.setValue("downloadDir", self.save_dir)
+        self._settings.sync()
+
+    def _refresh_path_text(self):
+        text = f"下载路径：{self.save_dir}"
+        metrics = QFontMetrics(self.path_btn.font())
+        available = max(120, self.path_btn.width() - 32)
+        self.path_btn.setText(metrics.elidedText(text, Qt.ElideRight, available))
+        self.path_btn.setToolTip(f"点击选择下载路径：{self.save_dir}")
+
+    def _update_pending_hint(self):
+        self.pending_hint.setText(f"共 {len(self.download_queue)} 项")
 
     def add_task(self, item: dict, resource_types: list):
         task_id = self.next_task_id
@@ -532,8 +429,7 @@ class DownloadPage(QWidget):
         }
         self.download_queue.append(task_data)
 
-        if self.empty_hint_label.isVisible():
-            self.empty_hint_label.hide()
+        self.empty_hint_label.hide()
 
         widget = DownloadItemWidget(task_id, name, item_type)
         widget.download_clicked.connect(self.on_single_download)
@@ -543,12 +439,15 @@ class DownloadPage(QWidget):
         self.task_widgets[task_id] = widget
 
         self.scroll_layout.addWidget(widget)
+        self.queue_changed.emit()
 
     def on_select_save_dir(self, event=None):
         dir_path = QFileDialog.getExistingDirectory(self, "选择保存目录", self.save_dir)
         if dir_path:
             self.save_dir = dir_path
-            self.path_label.setText(f"下载路径：{self.save_dir}")
+            self._persist_save_dir()
+            self._refresh_path_text()
+            self.save_dir_changed.emit(dir_path)
 
     def on_clear_queue(self):
         if self.download_thread and self.download_thread.isRunning():
@@ -566,6 +465,7 @@ class DownloadPage(QWidget):
         self.all_download_index = -1
 
         self.empty_hint_label.show()
+        self.queue_changed.emit()
 
     def on_delete_task(self, task_id: int):
         if self.download_thread and self.download_thread.isRunning() and self.current_task_id == task_id:
@@ -584,6 +484,7 @@ class DownloadPage(QWidget):
 
         if len(self.task_widgets) == 0:
             self.empty_hint_label.show()
+        self.queue_changed.emit()
 
     def on_terminate_download(self, task_id: int):
         if self.download_thread and self.download_thread.isRunning() and self.current_task_id == task_id:
@@ -717,6 +618,7 @@ class DownloadPage(QWidget):
                 part_id = item.get("part_id", 0)
                 item_type = "收藏集" if part_id == 0 else "装扮"
                 self.log_text.append(f"✓ [{item_type}] {name} 下载完成，共 {count} 个文件")
+                self.download_finished.emit(item, task_data["resource_types"])
 
         if is_all_download:
             self.all_download_index += 1
